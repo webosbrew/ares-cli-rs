@@ -21,7 +21,10 @@ impl CloseApp for Session {
                 },
                 true,
             )
-            .unwrap();
+            .unwrap_or_else(|e| {
+                eprintln!("Failed to close the application: {e}");
+                exit(1);
+            });
         if response.return_value {
             println!("Closed application {app_id}");
         } else {

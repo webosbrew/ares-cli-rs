@@ -22,7 +22,10 @@ impl LaunchApp for Session {
                 },
                 true,
             )
-            .unwrap();
+            .unwrap_or_else(|e| {
+                eprintln!("Failed to launch the application: {e}");
+                exit(1);
+            });
         if response.return_value {
             println!("Launched application {app_id}");
         } else {
