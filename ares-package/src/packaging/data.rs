@@ -162,6 +162,9 @@ where
         } else if entry_type.is_file() {
             let mut header = TarHeader::new_gnu();
             header.set_metadata(&entry_metadata);
+            // Keep the source's permission bits, but never ship a file that
+            // is group/world writable: that would depend on the builder's umask.
+            header.set_mode(header.mode()? & !0o022);
             header.set_uid(0);
             header.set_gid(5000);
             header.set_cksum();
