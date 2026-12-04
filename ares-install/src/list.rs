@@ -1,3 +1,5 @@
+use std::process::exit;
+
 use std::fmt::Write;
 
 use ares_connection_lib::luna::{Luna, LunaEmptyPayload};
@@ -40,7 +42,10 @@ impl ListApps for Session {
                 LunaEmptyPayload::default(),
                 true,
             )
-            .unwrap();
+            .unwrap_or_else(|e| {
+                eprintln!("Failed to list apps: {e}");
+                exit(1);
+            });
         for app in resp.apps {
             // Mirror the reference CLI: hide non-visible apps (non-signage profile).
             if !app.visible.unwrap_or(false) {

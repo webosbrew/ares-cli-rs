@@ -16,12 +16,7 @@ impl Luna for Session {
         R: DeserializeOwned,
     {
         let payload_str = serde_json::to_string(&payload)?;
-        let command = format!(
-            "{} -n 1 {} {}",
-            options.program(),
-            snailquote::escape(uri),
-            snailquote::escape(&payload_str)
-        );
+        let command = command_line(options, "-n 1", uri, &payload_str);
 
         let output = self
             .exec_timeout(&command, options.timeout)
@@ -55,14 +50,7 @@ impl Luna for Session {
             .rfind(|l| l.starts_with('{'))
             .unwrap_or("");
 
-        serde_json::from_str(reply).map_err(|e| LunaError::Reply {
-            said: if reply.is_empty() {
-                output.complaint().to_string()
-            } else {
-                reply.to_string()
-            },
-            why: e.to_string(),
-        })
+        parse_reply(uri, reply)
     }
 
     fn subscribe_with<P>(
@@ -77,17 +65,38 @@ impl Luna for Session {
         let ch = self.new_channel()?;
         ch.open_session()?;
         let payload_str = serde_json::to_string(&payload)?;
-        ch.request_exec(&format!(
-            "{} -i {} {}",
-            options.program(),
-            snailquote::escape(uri),
-            snailquote::escape(&payload_str)
-        ))?;
+        ch.request_exec(&command_line(options, "-i", uri, &payload_str))?;
         Ok(Subscription {
             ch,
             buffer: Vec::new(),
         })
     }
+}
+
+/// The command line for one luna call.
+///
+/// `luna-send-pub` prints nothing, and still exits 0, when its stdin is a pipe
+/// already at EOF, which is what an ssh exec channel hands it. So it is given
+/// `/dev/null`, which it does answer on.
+fn command_line(options: LunaOptions, flag: &str, uri: &str, payload: &str) -> String {
+    format!(
+        "{} {flag} {} {} </dev/null",
+        options.program(),
+        snailquote::escape(uri),
+        snailquote::escape(payload)
+    )
+}
+
+fn parse_reply<R: DeserializeOwned>(uri: &str, reply: &str) -> Result<R, LunaError> {
+    if reply.is_empty() {
+        return Err(LunaError::NoReply {
+            uri: uri.to_string(),
+        });
+    }
+    serde_json::from_str(reply).map_err(|e| LunaError::Reply {
+        said: reply.to_string(),
+        why: e.to_string(),
+    })
 }
 
 impl From<SshError> for LunaError {
@@ -114,5 +123,42 @@ impl From<JsonError> for LunaError {
 impl From<IoError> for LunaError {
     fn from(value: IoError) -> Self {
         Self::Io(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::{command_line, parse_reply};
+    use crate::luna::{LunaError, LunaOptions};
+
+    #[test]
+    fn a_call_reads_stdin_from_dev_null() {
+        let c = command_line(LunaOptions::new(), "-n 1", "luna://a/b", "{}");
+        assert!(c.starts_with("luna-send-pub -n 1 "), "{c}");
+        assert!(c.ends_with(" </dev/null"), "{c}");
+        let c = command_line(
+            LunaOptions::private(),
+            "-i",
+            "luna://a/b",
+            "{\"x\":\"it's\"}",
+        );
+        assert!(c.starts_with("luna-send -i "), "{c}");
+        assert!(c.ends_with(" </dev/null"), "{c}");
+    }
+
+    #[test]
+    fn an_empty_reply_is_its_own_error() {
+        let e = parse_reply::<Value>("luna://a/b", "").unwrap_err();
+        assert!(matches!(e, LunaError::NoReply { .. }));
+        assert!(e.to_string().contains("luna://a/b"));
+    }
+
+    #[test]
+    fn a_bad_reply_is_still_a_reply_error() {
+        let e = parse_reply::<Value>("luna://a/b", "{oops").unwrap_err();
+        assert!(matches!(e, LunaError::Reply { .. }));
+        assert!(parse_reply::<Value>("luna://a/b", "{}").is_ok());
     }
 }

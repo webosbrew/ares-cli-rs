@@ -32,7 +32,10 @@ impl ListRunning for Session {
                 json!({"subscribe":false}),
                 true,
             )
-            .unwrap();
+            .unwrap_or_else(|e| {
+                eprintln!("Failed to list running apps: {e}");
+                exit(1);
+            });
         if response.return_value {
             if let Some(running) = response.running {
                 for proc in running {

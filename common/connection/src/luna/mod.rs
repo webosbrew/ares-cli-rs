@@ -158,6 +158,10 @@ pub enum LunaError {
         said: String,
         why: String,
     },
+    /// `luna-send` exited 0 and printed no reply at all.
+    NoReply {
+        uri: String,
+    },
     /// It never finished. Usually a method that subscribes rather than
     /// replying, or a service that has wedged.
     Timeout {
@@ -175,6 +179,7 @@ impl Display for LunaError {
             LunaError::Reply { said, why } => {
                 write!(f, "not a luna reply ({why}): {said}")
             }
+            LunaError::NoReply { uri } => write!(f, "the device printed no reply to {uri}"),
             LunaError::Timeout { uri, after } => {
                 write!(f, "{uri} did not answer within {after:?}")
             }
